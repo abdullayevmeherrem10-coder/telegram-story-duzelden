@@ -13,10 +13,12 @@ template_ru2 (AZ 1/2-nin rusca versiyaları) arasında gün-gün növbələşir.
   /yardim        - əmrlərin siyahısı
 
 Hər gün DAILY_POST_TIME vaxtında bot avtomatik günün paketini hazırlayıb
-təsdiq üçün göndərir.
+təsdiq üçün göndərir. Şəbəkə və ya AI xətası olsa, çatmayan postları özü
+tamamlayır (bax _run_batch, daily_watchdog).
 """
 import asyncio
 import datetime
+import json
 import logging
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -28,6 +30,7 @@ from telegram import (
     InlineKeyboardMarkup,
     Update,
 )
+from telegram.error import NetworkError, TelegramError
 from telegram.ext import (
     Application,
     CallbackQueryHandler,
@@ -36,6 +39,7 @@ from telegram.ext import (
 )
 
 from . import brain, config, db, imager
+from .net import RetryingRequest
 
 logger = logging.getLogger(__name__)
 
@@ -220,7 +224,7 @@ def _pick_daily_topics() -> list[str]:
     """Günün 4 mövzusu: 2 ümumi (növbə ilə) + 2 enerji.
 
     Enerji mövzularından biri növbəti çakra postu üçün yer tutur (mətn
-    _send_daily_batch-də CHAKRAS-dan gəlir), digəri 4 enerji mövzusundan
+    _make_slot-da CHAKRAS-dan gəlir), digəri 4 enerji mövzusundan
     növbətisidir (3 mövzu). Çakra postunun yeri hər gün 3-cü/4-cü olaraq dəyişir.
     """
     general = _rotate(GENERAL_TOPIC_ROTATION, "general_idx", GENERAL_PER_DAY)
@@ -339,8 +343,8 @@ async def _notify_model_switch(bot: Bot, chat_id: int):
             _notified_model = used
             await bot.send_message(
                 chat_id,
-                f"ℹ️ {primary} modelinin gündəlik limiti dolub — "
-                f"postlar indi {used} ilə hazırlanır.")
+                f"ℹ️ {primary} modeli hazırda əlçatan deyil (limit dolub və ya "
+                f"yüklüdür) — postlar indi {used} ilə hazırlanır.")
     else:
         _notified_model = None  # əsas model yenidən işləyir
 
@@ -368,8 +372,19 @@ async def _send_post(bot: Bot, chat_id: int, post_id: int, prefix: str = ""):
         )
 
 
-async def _send_daily_batch(bot: Bot, chat_id: int):
-    """Günün paketi: 2 ümumi + 2 enerji statı (AZ) + 1 rusca versiya.
+# ---- Günün paketi --------------------------------------------------------
+# Paket plan kimi saxlanılır: hansı 5 post lazımdır və hansı artıq göndərilib.
+# Gündəlik (avtomatik) paketin planı bazadadır (state: daily_batch), ona görə
+# şəbəkə kəsilsə və ya bot yenidən başlasa, yalnız ÇATMAYAN postlar tamamlanır.
+DAILY_STATE_KEY = "daily_batch"
+BATCH_RETRY_PAUSES = (120,)      # paket daxilində əlavə keçiddən əvvəl (san)
+WATCHDOG_INTERVAL = 600          # yarımçıq gündəlik paketi yoxlama aralığı (san)
+
+_batch_lock = asyncio.Lock()     # eyni anda yalnız bir paket hazırlanır
+
+
+def _new_batch_plan() -> dict:
+    """Yeni paketin planı: 2 ümumi + 2 enerji statı (AZ) + 1 rusca versiya.
 
     Ümumi statlar GENERAL_TOPIC_ROTATION-dan, enerji statı ENERGY_TOPIC_ROTATION-dan
     növbə ilə seçilir (bax _pick_daily_topics). Enerji postlarından biri
@@ -379,61 +394,184 @@ async def _send_daily_batch(bot: Bot, chat_id: int):
     Şablon soruşulmur: günün bütün AZ statları eyni şablondadır, gün-gün
     1 → 2 → … → 10 → 1 növbəsi ilə. Rusca stat ru1 ↔ ru2 gün-gün növbəsi ilə.
     """
-    total = DAILY_POST_COUNT + 1
-    daily_topics = _pick_daily_topics()
-
-    day_template = _next_daily_template()
-    ru_template = _next_daily_ru_template()
-    tpl_note = (f"şablon: {TEMPLATE_LABELS[day_template]}, "
-                f"rusca: {ru_template}")
-    await bot.send_message(
-        chat_id, f"🌅 Günün {total} postu hazırlanır, bir neçə dəqiqə çəkə bilər...\n"
-                 f"🖼 {tpl_note}")
-
-    ideas: list[str] = []
-    quotes: list[str] = []
-    done = 0
-
+    topics = _pick_daily_topics()
     chakra_idx = int(db.get_state("chakra_idx", "0"))
     chakra_pos = GENERAL_PER_DAY + chakra_idx % 2  # gah 3-cü, gah 4-cü
+    slots = [
+        {"kind": "chakra", "idx": chakra_idx} if i == chakra_pos
+        else {"kind": "az", "topic": topic}
+        for i, topic in enumerate(topics)
+    ]
+    slots.append({"kind": "ru"})
+    db.set_state("chakra_idx", str(chakra_idx + 1))
+    return {
+        "az_tpl": _next_daily_template(),
+        "ru_tpl": _next_daily_ru_template(),
+        "slots": slots,
+    }
 
-    for i, topic in enumerate(daily_topics):
-        try:
-            if i == chakra_pos:
-                name, hint = CHAKRAS[chakra_idx % len(CHAKRAS)]
-                content = await asyncio.to_thread(
-                    brain.generate_chakra_post, name, hint,
-                    ideas if ideas else None)
-                db.set_state("chakra_idx", str(chakra_idx + 1))
-            else:
-                content = await asyncio.to_thread(
-                    brain.generate_post, topic, ideas if ideas else None)
-            post_id = await asyncio.to_thread(_save_post, content, day_template)
-            ideas.append(content.idea)
-            quotes.append(content.quote)
-            await _send_post(bot, chat_id, post_id, prefix=f"[{i + 1}/{total}] ")
-            await _notify_model_switch(bot, chat_id)
-            done += 1
-        except Exception:
-            logger.exception("Gündəlik post %s yaradıla bilmədi", i + 1)
 
-    if quotes:
-        try:
-            ru_content = await asyncio.to_thread(brain.make_russian_version, quotes)
-            ru_id = await asyncio.to_thread(_save_post, ru_content, ru_template)
-            await _send_post(bot, chat_id, ru_id, prefix=f"[{total}/{total}] 🇷🇺 ")
-            await _notify_model_switch(bot, chat_id)
-            done += 1
-        except Exception:
-            logger.exception("Rusca post yaradıla bilmədi")
+def _sent_count(plan: dict) -> int:
+    return sum(1 for s in plan["slots"] if s.get("sent"))
 
-    await bot.send_message(
-        chat_id, f"✨ Hazırdır! {done}/{total} post təsdiqini gözləyir.")
+
+def _is_complete(plan: dict) -> bool:
+    return _sent_count(plan) == len(plan["slots"])
+
+
+def _slot_ready(slot: dict) -> bool:
+    """Post artıq hazırlanıb, sadəcə göndərilməyib?"""
+    post = db.get_post(slot["post_id"]) if slot.get("post_id") else None
+    return bool(post and post["image_path"] and Path(post["image_path"]).exists())
+
+
+async def _make_slot(plan: dict, slot: dict):
+    """Bir postun mətnini və şəklini hazırlayıb slot-a yazır."""
+    done = [s for s in plan["slots"] if s.get("quote") and s["kind"] != "ru"]
+    ideas = [s["idea"] for s in done] or None
+    if slot["kind"] == "ru":
+        if not done:
+            raise RuntimeError("Rusca versiya üçün hələ AZ statı yoxdur")
+        content = await asyncio.to_thread(
+            brain.make_russian_version, [s["quote"] for s in done])
+        template = plan["ru_tpl"]
+    elif slot["kind"] == "chakra":
+        name, hint = CHAKRAS[slot["idx"] % len(CHAKRAS)]
+        content = await asyncio.to_thread(
+            brain.generate_chakra_post, name, hint, ideas)
+        template = plan["az_tpl"]
+    else:
+        content = await asyncio.to_thread(brain.generate_post, slot["topic"], ideas)
+        template = plan["az_tpl"]
+    slot["post_id"] = await asyncio.to_thread(_save_post, content, template)
+    slot["idea"], slot["quote"] = content.idea, content.quote
+
+
+async def _try_send(bot: Bot, chat_id: int, text: str) -> bool:
+    """Məlumat mesajı göndərir; alınmasa paketi dayandırmır."""
+    try:
+        await bot.send_message(chat_id, text)
+        return True
+    except TelegramError as e:
+        logger.warning("Mesaj göndərilmədi (%s): %s", e, text[:60])
+        return False
+
+
+async def _run_batch(bot: Bot, chat_id: int, plan: dict, save=lambda: None):
+    """Plandakı çatmayan postları hazırlayıb göndərir.
+
+    save() hər addımdan sonra çağırılır ki, plan bazada aktual qalsın.
+    """
+    total = len(plan["slots"])
+    if not plan.get("announced"):
+        plan["announced"] = await _try_send(
+            bot, chat_id,
+            f"🌅 Günün {total} postu hazırlanır, bir neçə dəqiqə çəkə bilər...\n"
+            f"🖼 şablon: {TEMPLATE_LABELS[plan['az_tpl']]}, rusca: {plan['ru_tpl']}")
+        save()
+
+    for pause in (0, *BATCH_RETRY_PAUSES):
+        if pause:
+            logger.warning("Paketdə %s/%s post hazırdır, qalanı üçün %s san sonra "
+                           "yenidən cəhd", _sent_count(plan), total, pause)
+            await asyncio.sleep(pause)
+        for i, slot in enumerate(plan["slots"], start=1):
+            if slot.get("sent"):
+                continue
+            try:
+                if not _slot_ready(slot):
+                    await _make_slot(plan, slot)
+                    save()
+                await _send_post(bot, chat_id, slot["post_id"])
+                slot["sent"] = True
+                save()
+            except Exception:
+                logger.exception("Paketdəki post %s/%s alınmadı", i, total)
+                continue
+            try:
+                await _notify_model_switch(bot, chat_id)
+            except TelegramError:
+                logger.warning("Model keçidi bildirişi göndərilmədi")
+        if _is_complete(plan):
+            break
+
+
+async def _run_daily(bot: Bot):
+    """Bugünkü avtomatik paketi başladır və ya qaldığı yerdən davam etdirir."""
+    if _batch_lock.locked():
+        return  # paket onsuz da hazırlanır
+    async with _batch_lock:
+        # Gündəlik paket birinci (əsas) adminə göndərilir
+        chat_id = config.TELEGRAM_ADMIN_IDS[0]
+        plan = _load_daily_plan()
+        if plan is None:
+            plan = {"date": _local_now().date().isoformat(), **_new_batch_plan()}
+
+        def save():
+            db.set_state(DAILY_STATE_KEY, json.dumps(plan, ensure_ascii=False))
+
+        save()
+        if not _is_complete(plan):
+            await _run_batch(bot, chat_id, plan, save)
+
+        total, done = len(plan["slots"]), _sent_count(plan)
+        if done == total:
+            if not plan.get("closed"):
+                plan["closed"] = await _try_send(
+                    bot, chat_id, f"✨ Hazırdır! {done}/{total} post təsdiqini gözləyir.")
+        elif not plan.get("partial_notified"):
+            plan["partial_notified"] = await _try_send(
+                bot, chat_id,
+                f"⏳ {done}/{total} post hazırdır. Qalanı şəbəkə və ya Gemini xətasına "
+                f"görə alınmadı — hər {WATCHDOG_INTERVAL // 60} dəqiqədən bir özüm "
+                "yenidən cəhd edəcəyəm.")
+        save()
+
+
+def _local_now() -> datetime.datetime:
+    return datetime.datetime.now(ZoneInfo(config.TIMEZONE))
+
+
+def _daily_time() -> datetime.time:
+    hour, minute = (int(x) for x in config.DAILY_POST_TIME.split(":"))
+    return datetime.time(hour, minute, tzinfo=ZoneInfo(config.TIMEZONE))
+
+
+def _load_daily_plan() -> dict | None:
+    """Bazadakı plan bugünküdürsə onu, deyilsə None qaytarır."""
+    raw = db.get_state(DAILY_STATE_KEY)
+    plan = json.loads(raw) if raw else None
+    if plan and plan.get("date") == _local_now().date().isoformat():
+        return plan
+    return None
 
 
 async def daily_job(context: ContextTypes.DEFAULT_TYPE):
-    # Gündəlik paket birinci (əsas) adminə göndərilir
-    await _send_daily_batch(context.bot, config.TELEGRAM_ADMIN_IDS[0])
+    await _run_daily(context.bot)
+
+
+async def daily_watchdog(context: ContextTypes.DEFAULT_TYPE):
+    """Gündəlik paket buraxılıbsa və ya yarımçıqdırsa, onu tamamlayır.
+
+    Bot səhər vaxtı bağlı olubsa (server yenidən başlayıb və s.) paket itmir.
+    """
+    now = _local_now()
+    start = datetime.datetime.combine(now.date(), _daily_time())
+    if now < start:
+        return
+    plan = _load_daily_plan()
+    if plan and plan.get("closed"):
+        return
+    if now <= start + datetime.timedelta(hours=config.DAILY_CATCHUP_HOURS):
+        await _run_daily(context.bot)
+    elif plan and not _batch_lock.locked():
+        # Vaxt pəncərəsi bitdi — səssiz qalmaq olmaz
+        done, total = _sent_count(plan), len(plan["slots"])
+        plan["closed"] = await _try_send(
+            context.bot, config.TELEGRAM_ADMIN_IDS[0],
+            f"⚠️ Bu gün {done}/{total} post alındı, qalanı mümkün olmadı. "
+            "Əl ilə yaratmaq üçün /yeni və ya /rusca yaz.")
+        db.set_state(DAILY_STATE_KEY, json.dumps(plan, ensure_ascii=False))
 
 
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -508,7 +646,17 @@ async def cmd_yeni(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def cmd_gundelik(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_admin(update):
         return
-    await _send_daily_batch(context.bot, update.effective_chat.id)
+    if _batch_lock.locked():
+        await update.message.reply_text("⏳ Paket artıq hazırlanır, bir az gözlə...")
+        return
+    async with _batch_lock:
+        plan = _new_batch_plan()
+        await _run_batch(context.bot, update.effective_chat.id, plan)
+        done, total = _sent_count(plan), len(plan["slots"])
+        await _try_send(
+            context.bot, update.effective_chat.id,
+            f"✨ Hazırdır! {done}/{total} post təsdiqini gözləyir." if done == total
+            else f"⚠️ {done}/{total} post alındı. Qalanı üçün /yeni və ya /rusca yaz.")
 
 
 async def cmd_siyahi(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -621,38 +769,74 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def _post_init(app: Application):
     """Telegram-dakı əmr menyusunu yeniləyir."""
-    await app.bot.set_my_commands([
-        BotCommand("yeni", "Yeni AZ stat postu (mövzu + şablon seçimi)"),
-        BotCommand("rusca", "Rusca stat postu (mövzu seçimi ilə) 🇷🇺"),
-        BotCommand("gundelik", "Günün paketi: 4 AZ + 1 RU"),
-        BotCommand("siyahi", "Son postlar və statusları"),
-    ])
+    try:
+        await app.bot.set_my_commands([
+            BotCommand("yeni", "Yeni AZ stat postu (mövzu + şablon seçimi)"),
+            BotCommand("rusca", "Rusca stat postu (mövzu seçimi ilə) 🇷🇺"),
+            BotCommand("gundelik", "Günün paketi: 4 AZ + 1 RU"),
+            BotCommand("siyahi", "Son postlar və statusları"),
+        ])
+    except TelegramError as e:
+        logger.warning("Əmr menyusu yenilənmədi: %s", e)  # botun işinə mane olmur
+
+
+async def _on_error(update: object, context: ContextTypes.DEFAULT_TYPE):
+    """Tutulmamış xətalar: loga yazır, istifadəçi əməliyyatıdırsa xəbər verir."""
+    err = context.error
+    if not isinstance(update, Update):
+        if isinstance(err, NetworkError):
+            # getUpdates-in anlıq qırılması — kitabxana özü yenidən qoşulur
+            logger.warning("Telegram bağlantısı qırıldı, yenidən qoşulur: %s", err)
+        else:
+            logger.error("Gözlənilməz xəta", exc_info=err)
+        return
+    logger.error("Əmr/düymə icra olunmadı", exc_info=err)
+    if _is_admin(update) and update.effective_chat:
+        await _try_send(context.bot, update.effective_chat.id,
+                        "⚠️ Əməliyyat alınmadı, yenidən cəhd et.")
 
 
 def build_app() -> Application:
     # Şəkillər ~1 MB-dır. Standart limitlər (write 5 san, media 20 san)
     # yavaş şəbəkədə çatmır və "TimedOut" xətası verir — genişləndirilib.
+    request = RetryingRequest(
+        connection_pool_size=256,
+        connect_timeout=30,
+        read_timeout=60,
+        write_timeout=30,
+        pool_timeout=30,
+        media_write_timeout=180,
+    )
     app = (
         Application.builder()
         .token(config.TELEGRAM_BOT_TOKEN)
-        .connect_timeout(30)
-        .read_timeout(30)
-        .write_timeout(30)
-        .media_write_timeout(180)
+        .request(request)
         .post_init(_post_init)
         .build()
     )
+    # block=False: post hazırlanarkən (dəqiqələrlə çəkə bilər) bot digər
+    # düymə və əmrlərə də cavab verməyə davam edir.
     app.add_handler(CommandHandler("start", cmd_start))
-    app.add_handler(CommandHandler("yeni", cmd_yeni))
-    app.add_handler(CommandHandler("rusca", cmd_rusca))
-    app.add_handler(CommandHandler("gundelik", cmd_gundelik))
+    app.add_handler(CommandHandler("yeni", cmd_yeni, block=False))
+    app.add_handler(CommandHandler("rusca", cmd_rusca, block=False))
+    app.add_handler(CommandHandler("gundelik", cmd_gundelik, block=False))
     app.add_handler(CommandHandler("siyahi", cmd_siyahi))
-    app.add_handler(CallbackQueryHandler(on_button))
+    app.add_handler(CallbackQueryHandler(on_button, block=False))
+    app.add_error_handler(_on_error)
 
-    hour, minute = (int(x) for x in config.DAILY_POST_TIME.split(":"))
+    # misfire_grace_time: server həmin saniyə məşğul olsa da iş buraxılmasın
+    # (standart 1 saniyədir — gecikən iş tamam atılırdı).
     app.job_queue.run_daily(
         daily_job,
-        time=datetime.time(hour, minute, tzinfo=ZoneInfo(config.TIMEZONE)),
+        time=_daily_time(),
         name="daily_posts",
+        job_kwargs={"misfire_grace_time": 3600, "coalesce": True},
+    )
+    app.job_queue.run_repeating(
+        daily_watchdog,
+        interval=WATCHDOG_INTERVAL,
+        first=60,
+        name="daily_watchdog",
+        job_kwargs={"misfire_grace_time": 300, "coalesce": True},
     )
     return app

@@ -6,8 +6,9 @@ Anthropic Claude istifadə olunur.
 import json
 import logging
 import re
+import time
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from . import config, db
 
@@ -66,75 +67,149 @@ Qaydalar:
 - Qadağan olunmuş mövzulardan istifadə etmə."""
 
 
-def _generate(system: str, prompt: str) -> PostContent:
+# ---- Gemini sorğularının dayanıqlığı -------------------------------------
+# Serverdə DNS/şəbəkə bir neçə saniyəlik kəsilə bilir, Gemini isə yüklü olanda
+# ya 503 qaytarır, ya da dəqiqələrlə cavab vermir. Bunların heç biri postun
+# itməsinə səbəb olmamalıdır:
+#   - şəbəkə xətası  -> eyni sorğu qısa fasilələrlə təkrarlanır
+#   - 503 / timeout  -> növbəti modelə keçilir, həmin model bir müddət sona atılır
+#   - bütün modellər alınmasa -> fasilədən sonra siyahı yenidən gəzilir
+_NETWORK_RETRY_DELAYS = (3, 10, 20, 40)   # saniyə
+_ROUND_TIMEOUTS = (60, 180)               # hər dövrədə bir sorğunun maks. müddəti
+_ROUND_PAUSES = (20,)                     # dövrələr arasındakı fasilə
+_BUSY_COOLDOWN = 600                      # yüklü modeli neçə saniyə sona at
+
+_busy_until: dict[str, float] = {}
+
+
+def _is_exc(e: BaseException, name: str) -> bool:
+    """Xəta sinfini ada görə tanıyır (SDK versiyadan asılı httpx/httpx2 işlədir)."""
+    return any(c.__name__ == name for c in type(e).__mro__)
+
+
+def _models_by_availability() -> list[str]:
+    """Modellər siyahısı: bu yaxınlarda yüklü olanlar sonda."""
+    now = time.monotonic()
+    free = [m for m in config.GEMINI_MODELS if _busy_until.get(m, 0) <= now]
+    return free + [m for m in config.GEMINI_MODELS if m not in free]
+
+
+def _with_network_retry(call):
+    """call()-u icra edir; şəbəkə/DNS xətasında fasilə ilə təkrarlayır."""
+    for delay in (*_NETWORK_RETRY_DELAYS, None):
+        try:
+            return call()
+        except Exception as e:
+            network_down = (_is_exc(e, "TransportError")
+                            and not _is_exc(e, "ReadTimeout"))
+            if not network_down or delay is None:
+                raise
+            logger.warning("Şəbəkə xətası (%s: %s), %s san sonra yenidən cəhd",
+                           type(e).__name__, e, delay)
+            time.sleep(delay)
+
+
+def _remember_daily_limit(model: str, e: Exception):
+    """429 cavabından günlük SORĞU limitini oxuyub yadda saxlayır.
+
+    Token və dəqiqəlik limitlər fərqli vahiddir — onlar sayğaca yazılmır.
+    """
+    err = str(e)
+    qid = re.search(r"'quotaId':\s*'([^']+)'", err)
+    qval = re.search(r"'quotaValue':\s*'(\d+)'", err)
+    if qid and qval and "Request" in qid.group(1) and "PerDay" in qid.group(1):
+        limit = int(qval.group(1))
+        _save_limit(model, limit)
+        db.set_usage_at_least(model, limit)
+
+
+def _generate_gemini(system: str, prompt: str) -> PostContent:
     global last_used_model
-    if config.AI_PROVIDER == "claude":
-        import anthropic
-
-        client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY)
-        response = client.messages.parse(
-            model=config.CLAUDE_MODEL,
-            max_tokens=2048,
-            thinking={"type": "adaptive"},
-            system=system,
-            messages=[{"role": "user", "content": prompt}],
-            output_format=PostContent,
-        )
-        last_used_model = config.CLAUDE_MODEL
-        db.bump_usage(config.CLAUDE_MODEL)
-        return response.parsed_output
-
     from google import genai
     from google.genai import errors as genai_errors
     from google.genai import types
 
     client = genai.Client(api_key=config.GEMINI_API_KEY)
-    last_error = None
-    for model in config.GEMINI_MODELS:
-        try:
-            response = client.models.generate_content(
-                model=model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system,
-                    response_mime_type="application/json",
-                    response_schema=PostContent,
-                ),
-            )
-            last_used_model = model
-            db.bump_usage(model)
-            if response.parsed is None:
-                return PostContent.model_validate_json(response.text)
-            return response.parsed
-        except genai_errors.ServerError as e:
-            # 503 və s. = Google tərəfi yüklüdür -> növbəti modelə keç
-            logger.warning("Model %s işləmədi (%s), növbətiyə keçilir",
-                           model, e.code)
-            last_error = e
-            continue
-        except genai_errors.ClientError as e:
-            # 429 = limit dolub, 404 = model mövcud deyil -> növbəti modelə keç
-            if e.code in (429, 404):
+    last_error: Exception | None = None
+
+    for round_no, timeout in enumerate(_ROUND_TIMEOUTS):
+        if round_no:
+            pause = _ROUND_PAUSES[round_no - 1]
+            logger.warning("Heç bir model cavab vermədi, %s san sonra yenidən cəhd",
+                           pause)
+            time.sleep(pause)
+        gen_config = types.GenerateContentConfig(
+            system_instruction=system,
+            response_mime_type="application/json",
+            response_schema=PostContent,
+            http_options=types.HttpOptions(timeout=timeout * 1000),  # millisaniyə
+        )
+        for model in _models_by_availability():
+            try:
+                response = _with_network_retry(
+                    lambda: client.models.generate_content(
+                        model=model, contents=prompt, config=gen_config))
+                content = response.parsed
+                if content is None:
+                    content = PostContent.model_validate_json(response.text or "")
+            except genai_errors.ServerError as e:
+                # 503 və s. = Google tərəfi yüklüdür -> növbəti modelə keç
+                logger.warning("Model %s işləmədi (%s), növbətiyə keçilir",
+                               model, e.code)
+                _busy_until[model] = time.monotonic() + _BUSY_COOLDOWN
+                last_error = e
+            except genai_errors.ClientError as e:
+                # 429 = limit dolub, 404 = model mövcud deyil -> növbəti modelə keç
+                if e.code not in (429, 404):
+                    raise  # açar səhvdir və s. — təkrar cəhd kömək etməz
                 if e.code == 429:
-                    # Limit növünü ayırd et: sorğu limiti / token limiti /
-                    # dəqiqəlik limit. Keçid hamısında olur, amma yalnız
-                    # GÜNLÜK SORĞU limitini yadda saxlayırıq (token limitləri
-                    # fərqli vahiddir, sayğaca yazmaq olmaz).
-                    err = str(e)
-                    qid = re.search(r"'quotaId':\s*'([^']+)'", err)
-                    qval = re.search(r"'quotaValue':\s*'(\d+)'", err)
-                    if (qid and qval
-                            and "Request" in qid.group(1)
-                            and "PerDay" in qid.group(1)):
-                        limit = int(qval.group(1))
-                        _save_limit(model, limit)
-                        db.set_usage_at_least(model, limit)
+                    _remember_daily_limit(model, e)
                 logger.warning("Model %s işləmədi (%s), növbətiyə keçilir",
                                model, e.code)
                 last_error = e
-                continue
-            raise
+            except ValidationError as e:
+                logger.warning("Model %s yararsız cavab verdi, növbətiyə keçilir",
+                               model)
+                last_error = e
+            except Exception as e:
+                if _is_exc(e, "ReadTimeout"):
+                    logger.warning("Model %s %s san ərzində cavab vermədi, "
+                                   "növbətiyə keçilir", model, timeout)
+                    _busy_until[model] = time.monotonic() + _BUSY_COOLDOWN
+                    last_error = e
+                elif _is_exc(e, "TransportError"):
+                    # Şəbəkə hələ də yoxdur — digər modellər də alınmayacaq
+                    last_error = e
+                    break
+                else:
+                    raise
+            else:
+                last_used_model = model
+                db.bump_usage(model)
+                return content
     raise last_error
+
+
+def _generate(system: str, prompt: str) -> PostContent:
+    global last_used_model
+    if config.AI_PROVIDER != "claude":
+        return _generate_gemini(system, prompt)
+
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=config.ANTHROPIC_API_KEY,
+                                 timeout=180, max_retries=6)
+    response = client.messages.parse(
+        model=config.CLAUDE_MODEL,
+        max_tokens=2048,
+        thinking={"type": "adaptive"},
+        system=system,
+        messages=[{"role": "user", "content": prompt}],
+        output_format=PostContent,
+    )
+    last_used_model = config.CLAUDE_MODEL
+    db.bump_usage(config.CLAUDE_MODEL)
+    return response.parsed_output
 
 
 def generate_post(topic: str | None = None,

@@ -24,7 +24,8 @@ def main():
           "Telegram-da botuna /start yaz.")
     # Bot dayanan müddətdə yığılan köhnə əmrlər icra olunmasın — əks halda
     # hər yenidən başlayanda günlərlə əvvəlki əmrlər təkrar işə düşür.
-    app.run_polling(drop_pending_updates=True)
+    # bootstrap_retries=-1: başlanğıcda şəbəkə yoxdursa, düşmür — gözləyib qoşulur.
+    app.run_polling(drop_pending_updates=True, bootstrap_retries=-1)
 
 
 if __name__ == "__main__":

@@ -39,6 +39,9 @@ TELEGRAM_ADMIN_IDS = [
 DAILY_POST_COUNT = int(os.getenv("DAILY_POST_COUNT", "5"))
 DAILY_POST_TIME = os.getenv("DAILY_POST_TIME", "09:00")  # SS:DD formatında
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Baku")
+# Günün paketi vaxtında çıxmayıbsa və ya yarımçıq qalıbsa, bot DAILY_POST_TIME-dan
+# sonra neçə saat ərzində onu özü tamamlamağa çalışsın.
+DAILY_CATCHUP_HOURS = float(os.getenv("DAILY_CATCHUP_HOURS", "6"))
 
 # Hazır post şəkilləri neçə gün saxlanılsın (diskin dolmasının qarşısını alır).
 # 0 və ya mənfi dəyər -> təmizləmə söndürülür.

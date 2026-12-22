@@ -73,6 +73,14 @@ Hər postun altında düymələr: **✅ Təsdiq** / **🔄 Yenidən** / **❌ R�
 Təsdiqlənmiş postlar bazada saxlanılır və şəkilləri `data/output/` qovluğundadır —
 hazır halda Instagram-a yükləyə bilərsən.
 
+### Gündəlik paket yarımçıq qalmasın deyə
+
+Paket hər gün `DAILY_POST_TIME`-da başlayır. Şəbəkə (DNS) kəsilsə və ya Gemini
+503 qaytarsa / 60 saniyə cavab verməsə, bot təkrar cəhd edir və ya növbəti modelə
+keçir. Yenə də çatmayan post qalsa, hər 10 dəqiqədən bir, `DAILY_CATCHUP_HOURS`
+(standart 6) saat ərzində yalnız həmin postlar tamamlanır. Planın vəziyyəti bazada
+saxlanılır, ona görə bot yenidən başlasa da paket qaldığı yerdən davam edir.
+
 ## Yol xəritəsi (növbəti mərhələlər)
 
 - [ ] **Mərhələ 2:** Gündəlik avtomatik post təklifi (planlayıcı)
@@ -90,6 +98,7 @@ smm-agent/
 │   ├── brain.py         # AI beyin (Gemini / Claude)
 │   ├── imager.py        # Şablon üzərinə mətn yazan modul
 │   ├── bot.py           # Telegram bot (təsdiq axını)
+│   ├── net.py           # Telegram sorğularının təkrar cəhdi (şəbəkə xətası)
 │   └── db.py            # SQLite verilənlər bazası
 └── data/
     ├── brand_profile.json   # Brendin üslub pasportu

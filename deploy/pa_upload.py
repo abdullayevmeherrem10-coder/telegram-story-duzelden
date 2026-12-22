@@ -30,6 +30,7 @@ DEFAULT_FILES = [
     "smm/imager.py",
     "smm/config.py",
     "smm/db.py",
+    "smm/net.py",
     "main.py",
     "requirements.txt",
     "README.md",
