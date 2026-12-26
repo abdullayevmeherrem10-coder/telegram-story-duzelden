@@ -2,11 +2,12 @@
 
 Əmrlər:
   /yeni [mövzu]  - yeni stat postu yarat (mövzu və şablon seçimi ilə)
+  /sablon        - əvvəlcə AZ şablonunu, sonra mövzunu seç
   /rusca [mövzu] - rusca stat postu (şablon növbə ilə: ru1 ↔ ru2)
   /gundelik      - günün post paketini indi hazırla (2 ümumi + 2 enerji + 1 rus)
 
 Şablonlar: gündəlik paketdə AZ statları gün-gün növbələşir — bir gün hamısı
-template1, sonra 2, 3, … 10, yenidən 1 (soruşulmur).
+eyni şablondadır, növbəti gün AZ_TEMPLATE_ROTATION üzrə dəyişir.
 /yeni ilə tək post yaradanda şablon soruşulur. Rusca statlar template_ru1 və
 template_ru2 (AZ 1/2-nin rusca versiyaları) arasında gün-gün növbələşir.
   /siyahi        - son postlar və statusları
@@ -56,17 +57,9 @@ _notified_model: str | None = None
 # Şablonlar (template_config.json açarları)
 TPL_AZ1, TPL_AZ2, TPL_AZ3, TPL_AZ4, TPL_AZ5 = "az1", "az2", "az3", "az4", "az5"
 TPL_AZ6, TPL_AZ7, TPL_AZ8, TPL_AZ9, TPL_AZ10 = "az6", "az7", "az8", "az9", "az10"
+TPL_AZ11, TPL_AZ12, TPL_AZ13, TPL_AZ14, TPL_AZ15 = "az11", "az12", "az13", "az14", "az15"
 TPL_RU1, TPL_RU2 = "ru1", "ru2"
-# Köhnə postlarda saxlanmış, artıq mövcud olmayan şablon açarları ("az", "ru",
-# köhnə nömrələmə) — belə postun "Yenidən"/"Əlavə" düyməsində şablon növbədən götürülür.
-# AZ statları növbə ilə 1 → 2 → … → 10 → 1 ... (yalnız AZ; rusca ru1 ↔ ru2)
-AZ_TEMPLATE_ROTATION = [TPL_AZ1, TPL_AZ2, TPL_AZ3, TPL_AZ4, TPL_AZ5,
-                        TPL_AZ6, TPL_AZ7, TPL_AZ8, TPL_AZ9, TPL_AZ10]
-# RU statları növbə ilə ru1 ↔ ru2 (AZ 1 və 2-nin rusca versiyaları)
-RU_TEMPLATE_ROTATION = [TPL_RU1, TPL_RU2]
-# Bazadakı state: az_tpl_last / ru_tpl_last — tək postlar (post-post),
-#                 az_daily_tpl_last / ru_daily_tpl_last — gündəlik paket (gün-gün);
-# dəyər = son istifadə olunan şablonun açarı (bax _next_template).
+# /yeni menyusu və hər iki AZ növbəsi eyni sıradan istifadə edir.
 TEMPLATE_LABELS = {
     TPL_AZ1: "1️⃣ Template 1",
     TPL_AZ2: "2️⃣ Template 2",
@@ -78,7 +71,20 @@ TEMPLATE_LABELS = {
     TPL_AZ8: "8️⃣ Template 8",
     TPL_AZ9: "9️⃣ Template 9",
     TPL_AZ10: "🔟 Template 10",
+    TPL_AZ11: "🌊 11 · Dəniz",
+    TPL_AZ12: "📖 12 · Kitab",
+    TPL_AZ13: "📝 13 · Ağ vərəq",
+    TPL_AZ14: "🏔️ 14 · Dağlar",
+    TPL_AZ15: "🪻 15 · Lavanda",
 }
+AZ_TEMPLATE_ROTATION = list(TEMPLATE_LABELS)
+RU_TEMPLATE_ROTATION = [TPL_RU1, TPL_RU2]
+TEMPLATE_PROMPT = (
+    "🖼 Şablonu seç\n\n"
+    "1–10 · Kvadrat (1:1)\n"
+    "11–15 · Hekayə (9:16)\n\n"
+    "Seçimin yalnız bu posta aiddir. Avtomatik növbə dəyişmir."
+)
 
 
 def _next_template(pool: list[str], state_key: str) -> str:
@@ -107,12 +113,12 @@ def _next_template(pool: list[str], state_key: str) -> str:
 
 
 def _next_az_template() -> str:
-    """Tək AZ postu üçün növbəti şablon (1→2→…→10, sonuncu bazada saxlanılır)."""
+    """Tək AZ postu üçün növbəti şablon (sonuncu bazada saxlanılır)."""
     return _next_template(AZ_TEMPLATE_ROTATION, "az_tpl_last")
 
 
 def _next_daily_template() -> str:
-    """Günün paketi üçün AZ şablonu: gün-gün 1 → 2 → … → 10 → 1 ..."""
+    """Günün paketi üçün ayrıca AZ növbəsi."""
     return _next_template(AZ_TEMPLATE_ROTATION, "az_daily_tpl_last")
 
 
@@ -260,43 +266,30 @@ def _is_admin(update: Update) -> bool:
         update.effective_user.id in config.TELEGRAM_ADMIN_IDS
 
 
-def _topic_keyboard(lang: str) -> InlineKeyboardMarkup:
-    """Mövzu seçimi düymələri (16 mövzu, 2 sütun). lang: 'az' -> newaz, 'ru' -> newru."""
-    prefix = f"new{lang}"
-    buttons = [InlineKeyboardButton(label, callback_data=f"{prefix}:{key}")
+def _topic_keyboard(lang: str, template: str | None = None) -> InlineKeyboardMarkup:
+    """Şablon əvvəlcədən seçilibsə, açarı həmin menyunun düymələrində saxla."""
+    def callback(key: str) -> str:
+        return f"tplaz:{key}:{template}" if template else f"new{lang}:{key}"
+
+    buttons = [InlineKeyboardButton(label, callback_data=callback(key))
                for key, label, _topic in TOPIC_MENU]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
     rows.append([InlineKeyboardButton("🎲 AI özü seçsin",
-                                      callback_data=f"{prefix}:auto")])
+                                      callback_data=callback("auto"))])
+    if template:
+        rows.append([InlineKeyboardButton("⬅️ Şablonlara qayıt", callback_data="pick:list")])
     return InlineKeyboardMarkup(rows)
 
 
 def _template_keyboard(prefix: str) -> InlineKeyboardMarkup:
-    """Şablon seçimi düymələri (/yeni menyusu). prefix: 'tplaz:<topic_key>'."""
-    return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🔁 Növbə ilə (1→2→…→10)",
-                              callback_data=f"{prefix}:auto")],
-        [InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ1],
-                              callback_data=f"{prefix}:{TPL_AZ1}"),
-         InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ2],
-                              callback_data=f"{prefix}:{TPL_AZ2}")],
-        [InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ3],
-                              callback_data=f"{prefix}:{TPL_AZ3}"),
-         InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ4],
-                              callback_data=f"{prefix}:{TPL_AZ4}")],
-        [InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ5],
-                              callback_data=f"{prefix}:{TPL_AZ5}"),
-         InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ6],
-                              callback_data=f"{prefix}:{TPL_AZ6}")],
-        [InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ7],
-                              callback_data=f"{prefix}:{TPL_AZ7}"),
-         InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ8],
-                              callback_data=f"{prefix}:{TPL_AZ8}")],
-        [InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ9],
-                              callback_data=f"{prefix}:{TPL_AZ9}"),
-         InlineKeyboardButton(TEMPLATE_LABELS[TPL_AZ10],
-                              callback_data=f"{prefix}:{TPL_AZ10}")],
-    ])
+    """Əl ilə seçimdə avtomatik növbə düyməsini göstərmə."""
+    buttons = [InlineKeyboardButton(label, callback_data=f"{prefix}:{key}")
+               for key, label in TEMPLATE_LABELS.items()]
+    rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
+    if prefix != "pick":
+        rows.insert(0, [InlineKeyboardButton(f"🔁 Növbə ilə ({len(buttons)} şablon)",
+                                             callback_data=f"{prefix}:auto")])
+    return InlineKeyboardMarkup(rows)
 
 
 def _keyboard(post_id: int) -> InlineKeyboardMarkup:
@@ -392,7 +385,7 @@ def _new_batch_plan() -> dict:
     statında "çakra" sözü mütləq keçir.
 
     Şablon soruşulmur: günün bütün AZ statları eyni şablondadır, gün-gün
-    1 → 2 → … → 10 → 1 növbəsi ilə. Rusca stat ru1 ↔ ru2 gün-gün növbəsi ilə.
+    AZ_TEMPLATE_ROTATION üzrə. Rusca stat ru1 ↔ ru2 gün-gün növbəsi ilə.
     """
     topics = _pick_daily_topics()
     chakra_idx = int(db.get_state("chakra_idx", "0"))
@@ -581,11 +574,15 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
         "Salam! Mən sənin SMM köməkçinəm. 🤖\n\n"
         "/yeni [mövzu] — yeni stat postu yarat (AZ, şablon seçimi ilə)\n"
+        "/sablon — əvvəlcə şablonu, sonra mövzunu seç\n"
         "/rusca [mövzu] — rus dilində stat postu yarat 🇷🇺\n"
-        "/gundelik — günün paketini indi hazırla (4 AZ + 1 RU, şablon gün-gün 1→2→…→10)\n"
+        "/gundelik — günün paketini indi hazırla (4 AZ + 1 RU, şablon hər gün dəyişir)\n"
         "/siyahi — son postlara bax\n\n"
         f"Hər gün saat {config.DAILY_POST_TIME}-da avtomatik günün paketini "
-        "hazırlayacağam."
+        "hazırlayacağam.",
+        reply_markup=InlineKeyboardMarkup([
+            [InlineKeyboardButton("🖼 Şablonu özüm seçim", callback_data="pick:list")]
+        ]),
     )
 
 
@@ -594,7 +591,7 @@ async def _generate_and_send(bot: Bot, chat_id: int, note_msg,
                              template: str | None = None):
     """Verilən dildə/mövzuda post yaradıb göndərir; note_msg silinir.
 
-    template: AZ üçün şablon açarı; None olsa növbə ilə (1→2→…→10).
+    template: AZ üçün şablon açarı; None olsa növbə ilə.
     Rusca post ru1 ↔ ru2 növbəsi ilə yaradılır.
     """
     try:
@@ -643,6 +640,12 @@ async def cmd_yeni(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "📝 Yeni post üçün mövzunu seç:", reply_markup=_topic_keyboard("az"))
 
 
+async def cmd_sablon(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not _is_admin(update):
+        return
+    await update.message.reply_text(TEMPLATE_PROMPT, reply_markup=_template_keyboard("pick"))
+
+
 async def cmd_gundelik(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_admin(update):
         return
@@ -681,6 +684,17 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     action, payload = query.data.split(":", 1)
 
+    if action == "pick":
+        if payload == "list":
+            await query.message.edit_text(TEMPLATE_PROMPT, reply_markup=_template_keyboard("pick"))
+        elif payload in TEMPLATE_LABELS:
+            await query.message.edit_text(
+                f"{TEMPLATE_LABELS[payload]}\nStat üçün mövzunu seç.",
+                reply_markup=_topic_keyboard("az", template=payload))
+        else:
+            await query.message.edit_text("Şablon tapılmadı. /sablon ilə yenidən seç.")
+        return
+
     # /yeni menyusu, 1-ci addım: mövzu seçildi → şablon soruşulur
     if action == "newaz":
         label = next((lbl for key, lbl, _t in TOPIC_MENU if key == payload),
@@ -690,9 +704,12 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=_template_keyboard(f"tplaz:{payload}"))
         return
 
-    # /yeni menyusu, 2-ci addım: şablon seçildi → post hazırlanır
+    # /yeni və /sablon eyni seçimlə post yaradır.
     if action == "tplaz":
-        topic_key, tpl = payload.split(":")
+        topic_key, _, tpl = payload.partition(":")
+        if tpl != "auto" and tpl not in TEMPLATE_LABELS:
+            await query.message.edit_text("Şablon tapılmadı. /sablon ilə yenidən seç.")
+            return
         if topic_key == "custom":
             topic = context.user_data.get("custom_topic")
         else:
@@ -772,6 +789,7 @@ async def _post_init(app: Application):
     try:
         await app.bot.set_my_commands([
             BotCommand("yeni", "Yeni AZ stat postu (mövzu + şablon seçimi)"),
+            BotCommand("sablon", "Şablonu əl ilə seç və stat yarat"),
             BotCommand("rusca", "Rusca stat postu (mövzu seçimi ilə) 🇷🇺"),
             BotCommand("gundelik", "Günün paketi: 4 AZ + 1 RU"),
             BotCommand("siyahi", "Son postlar və statusları"),
@@ -818,6 +836,7 @@ def build_app() -> Application:
     # düymə və əmrlərə də cavab verməyə davam edir.
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("yeni", cmd_yeni, block=False))
+    app.add_handler(CommandHandler("sablon", cmd_sablon))
     app.add_handler(CommandHandler("rusca", cmd_rusca, block=False))
     app.add_handler(CommandHandler("gundelik", cmd_gundelik, block=False))
     app.add_handler(CommandHandler("siyahi", cmd_siyahi))

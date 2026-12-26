@@ -232,6 +232,125 @@
       "line_spacing": 1.15
     }
   },
+  "az11": {
+    "file": "template11.png",
+    "lang": "az",
+    "size": [
+      1080,
+      1920
+    ],
+    "font": "fonts/Lora-Bold.ttf",
+    "quote": {
+      "color": "#0b384f",
+      "uppercase": false,
+      "balance_lines": true,
+      "align": "center",
+      "center_x": 540,
+      "box_top": 126,
+      "box_bottom": 450,
+      "max_width": 924,
+      "base_size": 92,
+      "min_size": 28,
+      "max_lines": 6,
+      "line_spacing": 1.25
+    }
+  },
+  "az12": {
+    "file": "template12.png",
+    "lang": "az",
+    "size": [
+      1080,
+      1920
+    ],
+    "font": "fonts/Lora-Bold.ttf",
+    "quote": {
+      "color": "#572318",
+      "accent_color": "#7d1817",
+      "accent_line": 1,
+      "uppercase": false,
+      "align": "left",
+      "left_x": 85,
+      "box_top": 122,
+      "box_bottom": 494,
+      "max_width": 880,
+      "base_size": 90,
+      "min_size": 28,
+      "max_lines": 6,
+      "line_spacing": 1.2
+    }
+  },
+  "az13": {
+    "file": "template13.png",
+    "lang": "az",
+    "size": [
+      1080,
+      1920
+    ],
+    "font": "fonts/Caveat-Bold.ttf",
+    "quote": {
+      "color": "#132882",
+      "uppercase": false,
+      "balance_lines": true,
+      "align": "center",
+      "center_x": 534,
+      "box_top": 842,
+      "box_bottom": 1358,
+      "max_width": 638,
+      "base_size": 118,
+      "min_size": 28,
+      "max_lines": 6,
+      "line_spacing": 1.17
+    }
+  },
+  "az14": {
+    "file": "template14.png",
+    "lang": "az",
+    "size": [
+      1080,
+      1920
+    ],
+    "font": "fonts/Montserrat-Bold.ttf",
+    "quote": {
+      "color": "#113450",
+      "accent_color": "#1d6292",
+      "accent_line": 1,
+      "uppercase": false,
+      "balance_lines": true,
+      "align": "center",
+      "center_x": 540,
+      "box_top": 395,
+      "box_bottom": 813,
+      "max_width": 900,
+      "base_size": 92,
+      "min_size": 28,
+      "max_lines": 6,
+      "line_spacing": 1.18
+    }
+  },
+  "az15": {
+    "file": "template15.png",
+    "lang": "az",
+    "size": [
+      1080,
+      1920
+    ],
+    "font": "fonts/Lora-Bold.ttf",
+    "quote": {
+      "color": "#3a204b",
+      "accent_color": "#724196",
+      "accent_line": 1,
+      "uppercase": false,
+      "align": "left",
+      "left_x": 72,
+      "box_top": 245,
+      "box_bottom": 511,
+      "max_width": 940,
+      "base_size": 82,
+      "min_size": 28,
+      "max_lines": 6,
+      "line_spacing": 1.25
+    }
+  },
   "ru1": {
     "file": "template_ru1.png",
     "lang": "ru",

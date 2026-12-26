@@ -29,7 +29,9 @@ Anthropic Claude. `.env`-də `AI_PROVIDER` ilə seçilir.
 5. Brend profilini redaktə et: `data/brand_profile.json` — öz biznesinin
    məlumatlarını yaz (ton, mövzular, hashtag-lar). Bu, sistemin "beynidir".
 
-6. Şablonlar `data/templates/` qovluğundadır (mətnsiz PNG, 1080×1080):
+6. `data/templates/` qovluğunda stat üçün boş sahəsi olan PNG şablonları var.
+   1–10 və rusca şablonlar 1080×1080, 11–15 isə 1080×1920 ölçüsündədir.
+
    - `template1.png` — AZ, dırnaqlar arasında sol tərəfdə stat
    - `template2.png` — AZ, yuxarıdakı düzbucaqlı daxilində stat
    - `template3.png` — AZ, mavi-yaşıl qutuda kiçik hərflərlə stat
@@ -41,16 +43,19 @@ Anthropic Claude. `.env`-də `AI_PROVIDER` ilə seçilir.
    - `template8.png` — AZ, dırnaq altında iki xətt arasında, hər 2-ci sətir yaşıl
    - `template9.png` — AZ, aşağıdakı qara düzbucaqlıda ağ yazı
    - `template10.png` — AZ, dırnaq altındakı göy çərçivədə ağ yazı
-   - `template6_numune.png` … `template10_numune.png` — həmin şablonların yazı
-     nümunələri (yalnız istinad üçün, koddan istifadə olunmur)
-   - `template_ru1.png`, `template_ru2.png` — rusca statlar, template1/4-ün
+   - `template11.png` — dəniz, yuxarıda mərkəzlənmiş tünd göy yazı
+   - `template12.png` — kitab, solda qəhvəyi yazı və tünd qırmızı ikinci sətir
+   - `template13.png` — ağ vərəqdə mavi əl yazısı
+   - `template14.png` — dağlar, mərkəzlənmiş yazı və mavi ikinci sətir
+   - `template15.png` — lavanda, solda bənövşəyi yazı
+   - `template_ru1.png`, `template_ru2.png` — rusca statlar, template1/2-nin
      rusca versiyaları, gün-gün növbə ilə
 
-   Gündəlik paketdə AZ statları gün-gün növbələşir: template1 → 2 → … → 10. Rusca statlar yalnız ru1 ↔ ru2.
-   Mətnin yeri, ölçüsü
-   və rəngləri `data/templates/template_config.json`-da tənzimlənir
-   (`az1`–`az10`, `ru1`, `ru2` açarları). Bütün sətirlər eyni ölçüdə yazılır;
-   template1/2-də 2-ci sətir vurğu rəngi ilə.
+   Tək postlar və gündəlik paketlər üçün AZ növbələri ayrıdır.
+   Hər ikisi 1-dən 15-ə qədər gedir və 15-dən sonra yenidən 1-dən başlayır.
+   Əl ilə seçim bu növbələri dəyişmir. Rusca statlar `ru1` və `ru2` arasında növbələşir.
+   Şriftlər, ölçülər, rənglər və mətn sahələri `data/templates/template_config.json`
+   faylında tənzimlənir. Şrift faylları `data/templates/fonts/` qovluğundadır.
 
 7. İşə sal:
    ```
@@ -63,13 +68,16 @@ Telegram-da botuna yaz:
 
 | Əmr | Nə edir |
 |---|---|
-| `/yeni` | 16 mövzudan biri seçilir, sonra şablon (növbə ilə və ya 1–10) |
+| `/sablon` | Əvvəlcə şablonu (1–15), sonra mövzunu seç. Mövzunu AI də seçə bilər. |
+| `/yeni` | 16 mövzudan biri seçilir, sonra şablon (növbə ilə və ya 1–15) |
 | `/yeni yay endirimi` | Verilən mövzuda post hazırlayır (şablon seçimi ilə) |
 | `/rusca` | Rusca stat postu, şablon növbə ilə ru1 ↔ ru2 |
-| `/gundelik` | Günün paketi (4 AZ + 1 RU), şablon gün-gün 1→2→…→10 |
+| `/gundelik` | Günün paketi (4 AZ + 1 RU), AZ şablonu gün-gün 1→2→…→15 |
 | `/siyahi` | Son postlar və statusları |
 
-Hər postun altında düymələr: **✅ Təsdiq** / **🔄 Yenidən** / **❌ Rədd et**.
+`/start` menyusundakı **🖼 Şablonu özüm seçim** düyməsi də `/sablon` bölməsini açır.
+
+Hər postun altında **✅ Təsdiq**, **🔄 Yenidən**, **🗑 Sil** və **➕ Əlavə yarat** düymələri var.
 Təsdiqlənmiş postlar bazada saxlanılır və şəkilləri `data/output/` qovluğundadır —
 hazır halda Instagram-a yükləyə bilərsən.
 

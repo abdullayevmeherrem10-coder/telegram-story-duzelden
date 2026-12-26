@@ -1,8 +1,6 @@
 """PythonAnywhere-ə fayl yükləmə və botu yenidən başlatma (API ilə).
 
-Şablon PNG-ləri və brand_profile git-ə düşmür (.gitignore), ona görə onlar
-yalnız bu yolla serverə gedir. Kod faylları da eyni yolla göndərilə bilər —
-git pull gözləmək lazım deyil.
+Kod, şablonlar və şriftlər eyni siyahı ilə serverə göndərilir.
 
 İstifadə (lokal kompüterdə, layihə kökündən):
 
@@ -46,9 +44,20 @@ DEFAULT_FILES = [
     "data/templates/template8.png",
     "data/templates/template9.png",
     "data/templates/template10.png",
+    "data/templates/template11.png",
+    "data/templates/template12.png",
+    "data/templates/template13.png",
+    "data/templates/template14.png",
+    "data/templates/template15.png",
     "data/templates/template_ru1.png",
     "data/templates/template_ru2.png",
     "data/templates/fonts/Montserrat-ExtraBold.ttf",
+    "data/templates/fonts/Montserrat-Bold.ttf",
+    "data/templates/fonts/Montserrat-OFL.txt",
+    "data/templates/fonts/Lora-Bold.ttf",
+    "data/templates/fonts/Lora-OFL.txt",
+    "data/templates/fonts/Caveat-Bold.ttf",
+    "data/templates/fonts/Caveat-OFL.txt",
 ]
 
 

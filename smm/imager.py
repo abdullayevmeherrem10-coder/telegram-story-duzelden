@@ -1,7 +1,7 @@
 """Şəkil modulu — Canva şablonu üzərinə statı (aforizmi) yazır.
 
 Stat şablonun boş sahəsinə (template_config.json-da "quote" bloku ilə
-təyin olunur) böyük hərflərlə, Montserrat ExtraBold şrifti ilə yazılır.
+təyin olunur) şablonun öz şrifti və hərf registri ilə yazılır.
 Mətn uzun olduqda şrift ölçüsü avtomatik kiçilir ki, sahəyə sığsın;
 bütün sətirlər EYNİ ölçüdə olur.
 
@@ -17,6 +17,8 @@ sətir yuxarıda bitir), az8 (template8, dırnaq altında iki xətt arasında, h
 2-ci sətir yaşıl), az9 (template9, aşağıdakı qara düzbucaqlıda ağ yazı),
 az10 (template10, dırnaq altındakı göy çərçivədə ağ yazı, başa toxunmur) —
 hamısı kiçik hərflərlə, sol tərəfə hizalanmış.
+az11, az12, az13, az14, az15 — 1080×1920 hekayələr. "balance_lines" sətir
+sayını artırmadan mərkəzlənmiş mətnin sətirlərini tarazlayır.
 ru1/ru2 — template1/2-nin rusca versiyaları (eyni mətn sahəsi, lang = ru).
 "quote" blokunda line_bg = sətir arxası zolağın rəngi (bg_pad_x, bg_gap ilə).
 "quote" blokunda: align = "center" | "left"; accent_line = rənglənən sətrin
@@ -25,6 +27,7 @@ accent_lines = bir neçə sətri vurğulamaq üçün indeks siyahısı (template
 """
 import json
 import logging
+import math
 import os
 import time
 
@@ -70,8 +73,23 @@ def _fit_text(draw: ImageDraw.ImageDraw, text: str, font_path: str,
         lines = _wrap(draw, text, font, spec["max_width"])
         line_height = int(size * spec["line_spacing"])
         total_height = line_height * len(lines)
-        if len(lines) <= spec["max_lines"] and total_height <= box_height:
-            return font, lines, line_height
+        if len(lines) > spec["max_lines"] or total_height > box_height:
+            continue
+        # _wrap tək sözü bölmür. Uzun söz üçün şrifti də kiçiltmək lazımdır.
+        widest = max((draw.textlength(w, font=font) for w in text.split()), default=0)
+        if widest > spec["max_width"]:
+            continue
+        if spec.get("balance_lines") and len(lines) > 1:
+            # Eyni sətir sayını saxlayan ən dar sütunu tap.
+            low, high = math.ceil(widest), spec["max_width"]
+            while low < high:
+                mid = (low + high) // 2
+                candidate = _wrap(draw, text, font, mid)
+                if len(candidate) <= len(lines):
+                    high, lines = mid, candidate
+                else:
+                    low = mid + 1
+        return font, lines, line_height
     # Minimum ölçüdə belə sığmırsa, minimum ilə davam et
     font = ImageFont.truetype(font_path, spec["min_size"])
     lines = _wrap(draw, text, font, spec["max_width"])
@@ -115,7 +133,7 @@ def prune_old_outputs(days: int | None = None) -> int:
 def render_post_image(quote: str, template: str = "az1") -> str:
     """Statı şablon üzərinə yazıb hazır şəklin yolunu qaytarır.
 
-    template: template_config.json-dakı açar ("az1" … "az10", "ru1", "ru2").
+    template: template_config.json-dakı açar (məsələn, "az11" və ya "ru1").
     """
     cfg = _load_template_config(template)
     spec = cfg["quote"]
