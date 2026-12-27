@@ -1,4 +1,5 @@
 """Şablon yoxlamaları. Heç bir API çağırışı etmir."""
+import hashlib
 import json
 import tempfile
 import unittest
@@ -11,17 +12,66 @@ from PIL import Image, ImageDraw
 from smm import bot, config, db, imager
 
 
-STORIES = ["az11", "az12", "az13", "az14", "az15"]
+STORIES = ["az10", "az11", "az12", "az13", "az14"]
 
 
 class StoryTemplates(unittest.TestCase):
+    def test_active_files(self):
+        entries = json.loads(config.TEMPLATE_CONFIG_PATH.read_text(encoding="utf-8"))
+        files = {p.name for p in config.TEMPLATES_DIR.glob("template*.png")}
+        self.assertEqual(files, {v["file"] for v in entries.values()})
+        removed = "223f5a1b387f54461145b1e909736b98d6f12872cbda4e9b83a27e38e94c5bd2"
+        for n in range(1, 15):
+            spec = entries[f"az{n}"]
+            self.assertEqual(spec["file"], f"template{n}.png")
+            path = config.TEMPLATES_DIR / spec["file"]
+            self.assertNotEqual(hashlib.sha256(path.read_bytes()).hexdigest(), removed)
+            with Image.open(path) as image:
+                self.assertEqual(image.size, (1080, 1080 if n < 10 else 1920))
+
+    def test_existing_posts_and_rotation_migrate_once(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            config, "DB_PATH", Path(tmp) / "existing.db"
+        ):
+            with db._conn() as c:
+                c.executescript(db.SCHEMA)
+            previous = ["az6", "az7", "az8", "az11", "az15", "ru2"]
+            posts = [db.add_post("", "", "", "Sitat", key, key + ".png") for key in previous]
+            db.set_state("az_tpl_last", "az7")
+            db.set_state("az_daily_tpl_last", "az15")
+            plan = {"az_tpl": "az15", "ru_tpl": "ru1", "slots": [{"sent": True}]}
+            db.set_state(bot.DAILY_STATE_KEY, json.dumps(plan))
+            db.init()
+            db.init()
+            plan["az_tpl"] = "az14"
+            self.assertEqual(json.loads(db.get_state(bot.DAILY_STATE_KEY)), plan)
+            self.assertEqual([db.get_post(i)["image_subtext"] for i in posts],
+                             ["az6", "az7", "az7", "az10", "az14", "ru2"])
+            self.assertEqual([db.get_post(i)["image_path"] for i in posts],
+                             [key + ".png" for key in previous])
+            self.assertEqual(bot._next_az_template(), "az7")
+            self.assertEqual(bot._next_daily_template(), "az1")
+
+    def test_pending_removed_template_is_rebuilt(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(
+            config, "DB_PATH", Path(tmp) / "existing.db"
+        ):
+            with db._conn() as c:
+                c.executescript(db.SCHEMA)
+            slots = [{"kind": "az", "post_id": 1, "sent": True},
+                     {"kind": "chakra", "post_id": 2}, {"kind": "ru", "post_id": 3}]
+            db.set_state(bot.DAILY_STATE_KEY, json.dumps({"az_tpl": "az7", "slots": slots}))
+            db.init()
+            slots[1].pop("post_id")
+            self.assertEqual(json.loads(db.get_state(bot.DAILY_STATE_KEY))["slots"], slots)
+
     def test_menu_and_saved_keys(self):
         entries = json.loads(config.TEMPLATE_CONFIG_PATH.read_text(encoding="utf-8"))
-        keyboard = bot._template_keyboard("tplaz:custom")
+        keyboard = bot._template_keyboard("tplaz2:custom")
         keys = [b.callback_data for row in keyboard.inline_keyboard for b in row]
         az = [key for key, spec in entries.items() if spec["lang"] == "az"]
-        self.assertEqual(az, [f"az{n}" for n in range(1, 16)])
-        self.assertEqual(keys, [f"tplaz:custom:{key}" for key in ["auto", *az]])
+        self.assertEqual(az, [f"az{n}" for n in range(1, 15)])
+        self.assertEqual(keys, [f"tplaz2:custom:{key}" for key in ["auto", *az]])
         self.assertEqual(bot.AZ_TEMPLATE_ROTATION, az)
         for key in STORIES:
             self.assertIn(key, az)
@@ -32,9 +82,7 @@ class StoryTemplates(unittest.TestCase):
             config, "DB_PATH", Path(tmp) / "test.db"
         ):
             db.init()
-            db.set_state("az_tpl_last", "az10")
-            db.set_state("az_daily_tpl_last", "az10")
-            for i, key in enumerate([*STORIES, "az1"]):
+            for i, key in enumerate([*bot.AZ_TEMPLATE_ROTATION, "az1"]):
                 self.assertEqual(bot._next_az_template(), key)
                 plan = bot._new_batch_plan()
                 self.assertEqual(plan["az_tpl"], key)
@@ -65,11 +113,11 @@ class StoryTemplates(unittest.TestCase):
 
     def test_sample_lines(self):
         samples = {
-            "az11": ["Dalğalar üzdədir,", "dərinlikdə sükut var"],
-            "az12": ["Bəzən bir cümlədə", "öz ömrünü", "oxuyursan"],
-            "az13": ["Sabahın", "ilk sətrini", "bu gün yaz"],
-            "az14": ["Duman dağın", "ucalığından", "heç nə almır"],
-            "az15": ["Bir çiçəyin ətri səni", "uşaqlığına qaytara bilər"],
+            "az10": ["Dalğalar üzdədir,", "dərinlikdə sükut var"],
+            "az11": ["Bəzən bir cümlədə", "öz ömrünü", "oxuyursan"],
+            "az12": ["Sabahın", "ilk sətrini", "bu gün yaz"],
+            "az13": ["Duman dağın", "ucalığından", "heç nə almır"],
+            "az14": ["Bir çiçəyin ətri səni", "uşaqlığına qaytara bilər"],
         }
         draw = ImageDraw.Draw(Image.new("RGB", (1, 1)))
         for key, expected in samples.items():
@@ -100,7 +148,7 @@ class ManualSelection(unittest.IsolatedAsyncioTestCase):
         await bot.cmd_sablon(self.update, self.context)
         menu = self.message.reply_text.await_args.kwargs["reply_markup"]
         keys = [b.callback_data for row in menu.inline_keyboard for b in row]
-        self.assertEqual(keys, [f"pick:az{n}" for n in range(1, 16)])
+        self.assertEqual(keys, [f"pick2:az{n}" for n in range(1, 15)])
         await bot.cmd_start(self.update, self.context)
         start = self.message.reply_text.await_args.kwargs["reply_markup"]
         self.assertEqual(await self.click(start.inline_keyboard[0][0].callback_data), menu)
@@ -111,23 +159,30 @@ class ManualSelection(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await self.click(buttons[-1]), menu)
 
     async def test_parallel_menus_keep_their_template(self):
-        first = await self.click("pick:az14")
-        second = await self.click("pick:az15")
+        first = await self.click("pick2:az13")
+        second = await self.click("pick2:az14")
         with patch.object(bot, "_generate_and_send", new_callable=AsyncMock) as generate:
             await self.click(first.inline_keyboard[0][0].callback_data)
             self.assertEqual(generate.await_args.args[-3:],
-                             (bot.TOPIC_MENU[0][2], "az", "az14"))
+                             (bot.TOPIC_MENU[0][2], "az", "az13"))
             await self.click(second.inline_keyboard[-2][0].callback_data)
-            self.assertEqual(generate.await_args.args[-3:], (None, "az", "az15"))
+            self.assertEqual(generate.await_args.args[-3:], (None, "az", "az14"))
+
+    async def test_old_buttons_refresh_the_menu(self):
+        with patch.object(bot, "_generate_and_send", new_callable=AsyncMock) as generate:
+            for key in ("pick:az7", "tplaz:auto:az8", "tplaz:custom:az15"):
+                menu = await self.click(key)
+                self.assertEqual(menu, bot._template_keyboard("pick2"))
+            generate.assert_not_awaited()
 
     async def test_no_unknown_or_unauthorized_selection(self):
         with patch.object(bot, "_generate_and_send", new_callable=AsyncMock) as generate:
-            await self.click("tplaz:auto:az99")
+            await self.click("tplaz2:auto:az99")
             generate.assert_not_awaited()
         self.message.edit_text.reset_mock()
         self.update.effective_user.id = 321
         await bot.cmd_sablon(self.update, self.context)
-        self.query.data = "pick:az14"
+        self.query.data = "pick2:az13"
         await bot.on_button(self.update, self.context)
         self.message.reply_text.assert_not_awaited()
         self.message.edit_text.assert_not_awaited()

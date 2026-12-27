@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -46,6 +47,45 @@ def _conn():
 def init():
     with _conn() as c:
         c.executescript(SCHEMA)
+        _renumber_az_templates(c)
+
+
+def _renumber_az_templates(c: sqlite3.Connection):
+    """Göy çərçivə çıxarıldıqdan sonra köhnə 8–15 nömrələrini bir dəfə yenilə."""
+    marker = c.execute(
+        "INSERT OR IGNORE INTO state (key, value) VALUES ('az_removed_blue_frame', '1')"
+    )
+    if not marker.rowcount:
+        return
+
+    # Artan sıra eyni sətrin iki dəfə dəyişməsinin qarşısını alır.
+    # Son şablon 7 idisə, növbəti seçim köhnə 8 (yeni 7) olmalıdır.
+    for n in range(7, 16):
+        args = (f"az{n - 1}", f"az{n}")
+        c.execute(
+            "UPDATE state SET value=? WHERE key IN ('az_tpl_last', 'az_daily_tpl_last') "
+            "AND value=?", args)
+        if n > 7:
+            c.execute("UPDATE posts SET image_subtext=? WHERE image_subtext=?", args)
+
+    row = c.execute("SELECT value FROM state WHERE key='daily_batch'").fetchone()
+    if not row:
+        return
+    plan = json.loads(row["value"])
+    if not plan:
+        return
+    last = plan.get("az_tpl")
+    if last == "az7":
+        # Hazır, lakin göndərilməmiş köhnə kartlar yeni 7 ilə hazırlansın.
+        for slot in plan.get("slots", []):
+            if slot.get("kind") != "ru" and not slot.get("sent"):
+                slot.pop("post_id", None)
+    elif last in {f"az{n}" for n in range(8, 16)}:
+        plan["az_tpl"] = f"az{int(last[2:]) - 1}"
+    else:
+        return
+    c.execute("UPDATE state SET value=? WHERE key='daily_batch'",
+              (json.dumps(plan, ensure_ascii=False),))
 
 
 def _now() -> str:

@@ -12,12 +12,11 @@ yaşıl ləkədə dırnaq ilə narıncı xətt arasında), az5 (template5, baş�
 hər sətrin arxasında ağ zolaq, qara yazı). az3/az4/az5-də mətn sahəsi
 mütəxəssisin şəklinə toxunmayacaq şəkildə məhdudlaşdırılıb.
 az6 (template6, dırnaq altında iki üfüqi xətt arasında, 2-ci sətir qızılı),
-az7 (template7, açıq kartda dırnaq altında, "MÜTƏXƏSSİS PARAPSİXOLOQ"-dan bir
-sətir yuxarıda bitir), az8 (template8, dırnaq altında iki xətt arasında, hər
-2-ci sətir yaşıl), az9 (template9, aşağıdakı qara düzbucaqlıda ağ yazı),
-az10 (template10, dırnaq altındakı göy çərçivədə ağ yazı, başa toxunmur) —
+az7 (template7, dırnaq altında iki xətt arasında, hər 2-ci sətir yaşıl),
+az8 (template8, aşağıdakı qara düzbucaqlıda ağ yazı),
+az9 (template9, dırnaq altındakı göy çərçivədə ağ yazı, başa toxunmur) —
 hamısı kiçik hərflərlə, sol tərəfə hizalanmış.
-az11, az12, az13, az14, az15 — 1080×1920 hekayələr. "balance_lines" sətir
+az10, az11, az12, az13, az14 — 1080×1920 hekayələr. "balance_lines" sətir
 sayını artırmadan mərkəzlənmiş mətnin sətirlərini tarazlayır.
 ru1/ru2 — template1/2-nin rusca versiyaları (eyni mətn sahəsi, lang = ru).
 "quote" blokunda line_bg = sətir arxası zolağın rəngi (bg_pad_x, bg_gap ilə).

@@ -57,7 +57,7 @@ _notified_model: str | None = None
 # Şablonlar (template_config.json açarları)
 TPL_AZ1, TPL_AZ2, TPL_AZ3, TPL_AZ4, TPL_AZ5 = "az1", "az2", "az3", "az4", "az5"
 TPL_AZ6, TPL_AZ7, TPL_AZ8, TPL_AZ9, TPL_AZ10 = "az6", "az7", "az8", "az9", "az10"
-TPL_AZ11, TPL_AZ12, TPL_AZ13, TPL_AZ14, TPL_AZ15 = "az11", "az12", "az13", "az14", "az15"
+TPL_AZ11, TPL_AZ12, TPL_AZ13, TPL_AZ14 = "az11", "az12", "az13", "az14"
 TPL_RU1, TPL_RU2 = "ru1", "ru2"
 # /yeni menyusu və hər iki AZ növbəsi eyni sıradan istifadə edir.
 TEMPLATE_LABELS = {
@@ -70,19 +70,18 @@ TEMPLATE_LABELS = {
     TPL_AZ7: "7️⃣ Template 7",
     TPL_AZ8: "8️⃣ Template 8",
     TPL_AZ9: "9️⃣ Template 9",
-    TPL_AZ10: "🔟 Template 10",
-    TPL_AZ11: "🌊 11 · Dəniz",
-    TPL_AZ12: "📖 12 · Kitab",
-    TPL_AZ13: "📝 13 · Ağ vərəq",
-    TPL_AZ14: "🏔️ 14 · Dağlar",
-    TPL_AZ15: "🪻 15 · Lavanda",
+    TPL_AZ10: "🌊 10 · Dəniz",
+    TPL_AZ11: "📖 11 · Kitab",
+    TPL_AZ12: "📝 12 · Ağ vərəq",
+    TPL_AZ13: "🏔️ 13 · Dağlar",
+    TPL_AZ14: "🪻 14 · Lavanda",
 }
 AZ_TEMPLATE_ROTATION = list(TEMPLATE_LABELS)
 RU_TEMPLATE_ROTATION = [TPL_RU1, TPL_RU2]
 TEMPLATE_PROMPT = (
     "🖼 Şablonu seç\n\n"
-    "1–10 · Kvadrat (1:1)\n"
-    "11–15 · Hekayə (9:16)\n\n"
+    "1–9 · Kvadrat (1:1)\n"
+    "10–14 · Hekayə (9:16)\n\n"
     "Seçimin yalnız bu posta aiddir. Avtomatik növbə dəyişmir."
 )
 
@@ -269,7 +268,7 @@ def _is_admin(update: Update) -> bool:
 def _topic_keyboard(lang: str, template: str | None = None) -> InlineKeyboardMarkup:
     """Şablon əvvəlcədən seçilibsə, açarı həmin menyunun düymələrində saxla."""
     def callback(key: str) -> str:
-        return f"tplaz:{key}:{template}" if template else f"new{lang}:{key}"
+        return f"tplaz2:{key}:{template}" if template else f"new{lang}:{key}"
 
     buttons = [InlineKeyboardButton(label, callback_data=callback(key))
                for key, label, _topic in TOPIC_MENU]
@@ -277,7 +276,7 @@ def _topic_keyboard(lang: str, template: str | None = None) -> InlineKeyboardMar
     rows.append([InlineKeyboardButton("🎲 AI özü seçsin",
                                       callback_data=callback("auto"))])
     if template:
-        rows.append([InlineKeyboardButton("⬅️ Şablonlara qayıt", callback_data="pick:list")])
+        rows.append([InlineKeyboardButton("⬅️ Şablonlara qayıt", callback_data="pick2:list")])
     return InlineKeyboardMarkup(rows)
 
 
@@ -286,7 +285,7 @@ def _template_keyboard(prefix: str) -> InlineKeyboardMarkup:
     buttons = [InlineKeyboardButton(label, callback_data=f"{prefix}:{key}")
                for key, label in TEMPLATE_LABELS.items()]
     rows = [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
-    if prefix != "pick":
+    if prefix != "pick2":
         rows.insert(0, [InlineKeyboardButton(f"🔁 Növbə ilə ({len(buttons)} şablon)",
                                              callback_data=f"{prefix}:auto")])
     return InlineKeyboardMarkup(rows)
@@ -581,7 +580,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         f"Hər gün saat {config.DAILY_POST_TIME}-da avtomatik günün paketini "
         "hazırlayacağam.",
         reply_markup=InlineKeyboardMarkup([
-            [InlineKeyboardButton("🖼 Şablonu özüm seçim", callback_data="pick:list")]
+            [InlineKeyboardButton("🖼 Şablonu özüm seçim", callback_data="pick2:list")]
         ]),
     )
 
@@ -634,7 +633,7 @@ async def cmd_yeni(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["custom_topic"] = " ".join(context.args)
         await update.message.reply_text(
             f"🖼 «{context.user_data['custom_topic']}» üçün şablonu seç:",
-            reply_markup=_template_keyboard("tplaz:custom"))
+            reply_markup=_template_keyboard("tplaz2:custom"))
         return
     await update.message.reply_text(
         "📝 Yeni post üçün mövzunu seç:", reply_markup=_topic_keyboard("az"))
@@ -643,7 +642,7 @@ async def cmd_yeni(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def cmd_sablon(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_admin(update):
         return
-    await update.message.reply_text(TEMPLATE_PROMPT, reply_markup=_template_keyboard("pick"))
+    await update.message.reply_text(TEMPLATE_PROMPT, reply_markup=_template_keyboard("pick2"))
 
 
 async def cmd_gundelik(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -684,9 +683,16 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     action, payload = query.data.split(":", 1)
 
-    if action == "pick":
+    # Köhnə menyudakı nömrə artıq başqa dizaynı göstərə bilər.
+    if action in ("pick", "tplaz"):
+        await query.message.edit_text(
+            "Şablonlar yenilənib. " + TEMPLATE_PROMPT,
+            reply_markup=_template_keyboard("pick2"))
+        return
+
+    if action == "pick2":
         if payload == "list":
-            await query.message.edit_text(TEMPLATE_PROMPT, reply_markup=_template_keyboard("pick"))
+            await query.message.edit_text(TEMPLATE_PROMPT, reply_markup=_template_keyboard("pick2"))
         elif payload in TEMPLATE_LABELS:
             await query.message.edit_text(
                 f"{TEMPLATE_LABELS[payload]}\nStat üçün mövzunu seç.",
@@ -701,11 +707,11 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
                      "🎲 AI özü seçsin")
         await query.message.edit_text(
             f"🖼 {label}\nŞablonu seç:",
-            reply_markup=_template_keyboard(f"tplaz:{payload}"))
+            reply_markup=_template_keyboard(f"tplaz2:{payload}"))
         return
 
     # /yeni və /sablon eyni seçimlə post yaradır.
-    if action == "tplaz":
+    if action == "tplaz2":
         topic_key, _, tpl = payload.partition(":")
         if tpl != "auto" and tpl not in TEMPLATE_LABELS:
             await query.message.edit_text("Şablon tapılmadı. /sablon ilə yenidən seç.")

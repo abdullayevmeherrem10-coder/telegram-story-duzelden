@@ -148,28 +148,6 @@
     ],
     "font": "fonts/Montserrat-ExtraBold.ttf",
     "quote": {
-      "color": "#1a1c4c",
-      "uppercase": false,
-      "align": "left",
-      "left_x": 528,
-      "box_top": 240,
-      "box_bottom": 790,
-      "max_width": 460,
-      "base_size": 56,
-      "min_size": 26,
-      "max_lines": 8,
-      "line_spacing": 1.25
-    }
-  },
-  "az8": {
-    "file": "template8.png",
-    "lang": "az",
-    "size": [
-      1080,
-      1080
-    ],
-    "font": "fonts/Montserrat-ExtraBold.ttf",
-    "quote": {
       "color": "#000000",
       "accent_color": "#004d3a",
       "accent_lines": [
@@ -188,8 +166,8 @@
       "line_spacing": 1.2
     }
   },
-  "az9": {
-    "file": "template9.png",
+  "az8": {
+    "file": "template8.png",
     "lang": "az",
     "size": [
       1080,
@@ -210,8 +188,8 @@
       "line_spacing": 1.15
     }
   },
-  "az10": {
-    "file": "template10.png",
+  "az9": {
+    "file": "template9.png",
     "lang": "az",
     "size": [
       1080,
@@ -232,8 +210,8 @@
       "line_spacing": 1.15
     }
   },
-  "az11": {
-    "file": "template11.png",
+  "az10": {
+    "file": "template10.png",
     "lang": "az",
     "size": [
       1080,
@@ -255,8 +233,8 @@
       "line_spacing": 1.25
     }
   },
-  "az12": {
-    "file": "template12.png",
+  "az11": {
+    "file": "template11.png",
     "lang": "az",
     "size": [
       1080,
@@ -279,8 +257,8 @@
       "line_spacing": 1.2
     }
   },
-  "az13": {
-    "file": "template13.png",
+  "az12": {
+    "file": "template12.png",
     "lang": "az",
     "size": [
       1080,
@@ -302,8 +280,8 @@
       "line_spacing": 1.17
     }
   },
-  "az14": {
-    "file": "template14.png",
+  "az13": {
+    "file": "template13.png",
     "lang": "az",
     "size": [
       1080,
@@ -327,8 +305,8 @@
       "line_spacing": 1.18
     }
   },
-  "az15": {
-    "file": "template15.png",
+  "az14": {
+    "file": "template14.png",
     "lang": "az",
     "size": [
       1080,

@@ -48,7 +48,6 @@ DEFAULT_FILES = [
     "data/templates/template12.png",
     "data/templates/template13.png",
     "data/templates/template14.png",
-    "data/templates/template15.png",
     "data/templates/template_ru1.png",
     "data/templates/template_ru2.png",
     "data/templates/fonts/Montserrat-ExtraBold.ttf",

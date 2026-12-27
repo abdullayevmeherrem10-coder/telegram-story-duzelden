@@ -30,7 +30,7 @@ Anthropic Claude. `.env`-də `AI_PROVIDER` ilə seçilir.
    məlumatlarını yaz (ton, mövzular, hashtag-lar). Bu, sistemin "beynidir".
 
 6. `data/templates/` qovluğunda stat üçün boş sahəsi olan PNG şablonları var.
-   1–10 və rusca şablonlar 1080×1080, 11–15 isə 1080×1920 ölçüsündədir.
+   1–9 və rusca şablonlar 1080×1080, 10–14 isə 1080×1920 ölçüsündədir.
 
    - `template1.png` — AZ, dırnaqlar arasında sol tərəfdə stat
    - `template2.png` — AZ, yuxarıdakı düzbucaqlı daxilində stat
@@ -38,21 +38,19 @@ Anthropic Claude. `.env`-də `AI_PROVIDER` ilə seçilir.
    - `template4.png` — AZ, tünd yaşıl ləkədə dırnaq ilə xətt arasında stat
    - `template5.png` — AZ, başın sağında ağ zolaqlar üstündə qara stat
    - `template6.png` — AZ, dırnaq altında iki üfüqi xətt arasında, 2-ci sətir qızılı
-   - `template7.png` — AZ, açıq kartda dırnaq altında, "Mütəxəssis parapsixoloq"
-     sözündən bir sətir yuxarıda bitir
-   - `template8.png` — AZ, dırnaq altında iki xətt arasında, hər 2-ci sətir yaşıl
-   - `template9.png` — AZ, aşağıdakı qara düzbucaqlıda ağ yazı
-   - `template10.png` — AZ, dırnaq altındakı göy çərçivədə ağ yazı
-   - `template11.png` — dəniz, yuxarıda mərkəzlənmiş tünd göy yazı
-   - `template12.png` — kitab, solda qəhvəyi yazı və tünd qırmızı ikinci sətir
-   - `template13.png` — ağ vərəqdə mavi əl yazısı
-   - `template14.png` — dağlar, mərkəzlənmiş yazı və mavi ikinci sətir
-   - `template15.png` — lavanda, solda bənövşəyi yazı
+   - `template7.png` — AZ, dırnaq altında iki xətt arasında, hər 2-ci sətir yaşıl
+   - `template8.png` — AZ, aşağıdakı qara düzbucaqlıda ağ yazı
+   - `template9.png` — AZ, dırnaq altındakı göy çərçivədə ağ yazı
+   - `template10.png` — dəniz, yuxarıda mərkəzlənmiş tünd göy yazı
+   - `template11.png` — kitab, solda qəhvəyi yazı və tünd qırmızı ikinci sətir
+   - `template12.png` — ağ vərəqdə mavi əl yazısı
+   - `template13.png` — dağlar, mərkəzlənmiş yazı və mavi ikinci sətir
+   - `template14.png` — lavanda, solda bənövşəyi yazı
    - `template_ru1.png`, `template_ru2.png` — rusca statlar, template1/2-nin
      rusca versiyaları, gün-gün növbə ilə
 
    Tək postlar və gündəlik paketlər üçün AZ növbələri ayrıdır.
-   Hər ikisi 1-dən 15-ə qədər gedir və 15-dən sonra yenidən 1-dən başlayır.
+   Hər ikisi 1-dən 14-ə qədər gedir və 14-dən sonra yenidən 1-dən başlayır.
    Əl ilə seçim bu növbələri dəyişmir. Rusca statlar `ru1` və `ru2` arasında növbələşir.
    Şriftlər, ölçülər, rənglər və mətn sahələri `data/templates/template_config.json`
    faylında tənzimlənir. Şrift faylları `data/templates/fonts/` qovluğundadır.
@@ -68,11 +66,11 @@ Telegram-da botuna yaz:
 
 | Əmr | Nə edir |
 |---|---|
-| `/sablon` | Əvvəlcə şablonu (1–15), sonra mövzunu seç. Mövzunu AI də seçə bilər. |
-| `/yeni` | 16 mövzudan biri seçilir, sonra şablon (növbə ilə və ya 1–15) |
+| `/sablon` | Əvvəlcə şablonu (1–14), sonra mövzunu seç. Mövzunu AI də seçə bilər. |
+| `/yeni` | 16 mövzudan biri seçilir, sonra şablon (növbə ilə və ya 1–14) |
 | `/yeni yay endirimi` | Verilən mövzuda post hazırlayır (şablon seçimi ilə) |
 | `/rusca` | Rusca stat postu, şablon növbə ilə ru1 ↔ ru2 |
-| `/gundelik` | Günün paketi (4 AZ + 1 RU), AZ şablonu gün-gün 1→2→…→15 |
+| `/gundelik` | Günün paketi (4 AZ + 1 RU), AZ şablonu gün-gün 1→2→…→14 |
 | `/siyahi` | Son postlar və statusları |
 
 `/start` menyusundakı **🖼 Şablonu özüm seçim** düyməsi də `/sablon` bölməsini açır.
